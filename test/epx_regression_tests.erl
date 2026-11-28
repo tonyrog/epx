@@ -548,3 +548,65 @@ d19_window_size_test() ->
     ?assertError(badarg, epx:window_create(0, 0, 40000, 100)),
     ?assertError(badarg, epx:window_create(0, 0, 100, 70000)),
     ?assertError(badarg, epx:window_create(40000, 0, 100, 100)).
+
+%% 45. a filled triangle or polygon covers the edges it draws with no fill
+
+triangle(Style, {X0,Y0,X1,Y1,X2,Y2}) ->
+    P = new(16, 16), G = solid_gc(),
+    epx:gc_set(G, fill_style, Style),
+    ok = epx:pixmap_draw_triangle(P, G, X0, Y0, X1, Y1, X2, Y2),
+    lists:sort(painted(P)).
+
+poly(Style, Points) ->
+    P = new(16, 16), G = solid_gc(),
+    epx:gc_set(G, fill_style, Style),
+    ok = epx:pixmap_draw_poly(P, G, Points),
+    lists:sort(painted(P)).
+
+%% every pixel from the leftmost to the rightmost of Ps on each row
+row_spans(Ps) ->
+    lists:sort([{X,Y} || Y <- lists:usort([Yp || {_,Yp} <- Ps]),
+			 Xs <- [[Xp || {Xp,Yp} <- Ps, Yp =:= Y]],
+			 X <- lists:seq(lists:min(Xs), lists:max(Xs))]).
+
+%% a filled triangle is on each row every pixel from the leftmost to
+%% the rightmost of the pixels its edges draw, its corners among them
+d45_triangle_fill_test() ->
+    T = {10,13,13,14,14,8},
+    Fill = triangle(solid, T),
+    ?assert(lists:member({13,14}, Fill)),
+    ?assertEqual(row_spans(triangle(none, T)), Fill).
+
+%% a triangle with its corners on one row is the line between them
+d45_triangle_row_test() ->
+    [{2,5},{3,5},{4,5},{5,5},{6,5},{7,5},{8,5},{9,5}] =
+	triangle(solid, {2,5,9,5,5,5}).
+
+%% a triangle with its corners at one pixel is that pixel
+d45_triangle_pixel_test() ->
+    [{4,4}] = triangle(solid, {4,4,4,4,4,4}).
+
+%% a filled polygon covers its outline
+d45_poly_fill_test() ->
+    [?assertEqual([], poly(none, Ps) -- poly(solid, Ps)) ||
+	Ps <- [[{2,1},{14,9},{9,7},{7,11}],
+	       [{14,15},{10,7},{14,7},{15,13}],
+	       [{12,3},{3,7},{2,13},{10,5}]]].
+
+%% a blended fill writes each pixel once, its edges among them
+d45_blend_once_test() ->
+    G = solid_gc(),
+    epx:gc_set(G, fill_style, blend),
+    epx:gc_set(G, fill_color, {128,255,0,0}),
+    R = new(1, 1),
+    ok = epx:pixmap_draw_rectangle(R, G, 0, 0, 1, 1),
+    Once = px(R, 0, 0),
+    P = new(16, 16),
+    ok = epx:pixmap_draw_triangle(P, G, 10, 13, 13, 14, 14, 8),
+    ?assertEqual([], triangle(none, {10,13,13,14,14,8}) -- painted(P)),
+    [Once] = lists:usort([px(P,X,Y) || {X,Y} <- painted(P)]),
+    Ps = [{2,1},{14,9},{9,7},{7,11}],
+    Q = new(16, 16),
+    ok = epx:pixmap_draw_poly(Q, G, Ps),
+    ?assertEqual([], poly(none, Ps) -- painted(Q)),
+    [Once] = lists:usort([px(Q,X,Y) || {X,Y} <- painted(Q)]).

@@ -46,6 +46,9 @@ extern void epx_draw_line_thick(epx_pixmap_t* pixmap,
 				int x1, int y1, int line_width,
 				int flags, epx_pixel_t fg);
 
+extern int epx_line_row_span(int x0, int y0, int x1, int y1, int y,
+			     int* xl, int* xr);
+
 // style bits that make something to be painted, a style without any
 // of these (none or []) means nothing is drawn
 #define EPX_PAINT_STYLE_MASK \
