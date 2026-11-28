@@ -1372,6 +1372,7 @@ static void filter_area(uint8_t* src, int src_wb, epx_format_t src_pt,
  */
 
 // SSE2?
+// p01 is the pixel right of p00 and p10 the pixel below it
 inline epx_pixel_t bilinear(epx_pixel_t p00, epx_pixel_t p01,
 			    epx_pixel_t p10, epx_pixel_t p11,
 			    float_t x, float_t y)
@@ -1380,8 +1381,8 @@ inline epx_pixel_t bilinear(epx_pixel_t p00, epx_pixel_t p01,
     epx_pixel_t p;
     
     w00 = (1-x)*(1-y);
-    w01 = (1-x)*y;
-    w10 = x*(1-y);
+    w01 = x*(1-y);
+    w10 = (1-x)*y;
     w11 = x*y;
 
     p.r = roundf(w00*p00.r + w01*p01.r + w10*p10.r + w11*p11.r);
