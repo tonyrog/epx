@@ -2733,8 +2733,8 @@ void epx_pixmap_scale_area(epx_pixmap_t* src, epx_pixmap_t* dst,
 	    ys /= 2.0;
 	    w_dst *= 2;  // keep xs = w_src/w_dst and ys = h_src/h_dst
 	    h_dst *= 2;
-	    r.wh.width /= 2;
-	    r.wh.height /= 2;
+	    r.wh.width = (r.wh.width+1)/2;
+	    r.wh.height = (r.wh.height+1)/2;
 	}
 	src = tmp;
     }

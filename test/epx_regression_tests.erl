@@ -556,6 +556,23 @@ d47_shrink_odd_test() ->
 						X <- lists:seq(0,3)]))
      end || {W,H} <- [{12,9},{9,12}]].
 
+%% 47. a scale that halves twice takes an odd last column or row into
+%% the second halving: 9 to 2 halves 9 to 5 and 5 to 3, the third of
+%% which is the source's last column, and the target's last column
+%% samples the second level at 1.625, 7/8 of its column 1 and 1/8 of
+%% its column 2. So a source black but for a blue last column scales
+%% to blue 255/8, rounded to 32, in the last column, and likewise rows
+d47_shrink_odd_levels_test() ->
+    Last = {255,0,0,32},
+    [begin
+	 S = new(9, 9),
+	 epx:pixmap_fill_area(S, X, Y, W, H, ?BLUE),
+	 D = epx:pixmap_create(2, 2, argb),
+	 ok = epx:pixmap_scale(S, D, 2, 2),
+	 ?assertEqual(Expect, [px(D,Dx,Dy) || Dy <- [0,1], Dx <- [0,1]])
+     end || {{X,Y,W,H},Expect} <- [{{8,0,1,9}, [?BLACK,Last,?BLACK,Last]},
+				    {{0,8,9,1}, [?BLACK,?BLACK,Last,Last]}]].
+
 %% 38. a wrapped scroll in place needs no buffer (rotation by reversal)
 d38_rotate_in_place_test() ->
     P = numbered(4, 3),
