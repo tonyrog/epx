@@ -2639,9 +2639,8 @@ void epx_pixmap_scale_area(epx_pixmap_t* src, epx_pixmap_t* dst,
 			   epx_flags_t flags)
 {
     epx_rect_t sr, dr, r;
-    unsigned int h;
+    int x, y;
     float xs, ys;
-    float ysf;
     uint8_t* dstp;
     unsigned int bytes_per_pixel;
     epx_pixmap_t* tmp = NULL;
@@ -2664,23 +2663,25 @@ void epx_pixmap_scale_area(epx_pixmap_t* src, epx_pixmap_t* dst,
 	    // fprintf(stderr, "shrink %d => %d\r\n", r.wh.width, r.wh.width/2);
 	    xs /= 2.0;
 	    ys /= 2.0;
+	    w_dst *= 2;  // keep xs = w_src/w_dst and ys = h_src/h_dst
+	    h_dst *= 2;
 	    r.wh.width /= 2;
 	    r.wh.height /= 2;
 	}
 	src = tmp;
     }
 
-    ysf = sr.xy.y*ys+0.5;
     dstp = EPX_PIXEL_ADDR(dst,dr.xy.x,dr.xy.y);
-    h = dr.wh.height;
     bytes_per_pixel = dst->bytes_per_pixel;
 
-    while(h--) {
-	unsigned w = dr.wh.width;
-	float xsf = sr.xy.x*xs+0.5;
+    // map each row and column from its index, a running sum of
+    // ys or xs drifts past the source edge on a large target
+    for (y = 0; y < (int) dr.wh.height; y++) {
+	float ysf = (sr.xy.y+y)*(float)h_src/h_dst+0.5;
 	uint8_t* dstp0 = dstp;
 	
-	while(w--) {	    
+	for (x = 0; x < (int) dr.wh.width; x++) {
+		float xsf = (sr.xy.x+x)*(float)w_src/w_dst+0.5;
 		epx_pixel_t s = epx_interp(src,xsf,ysf);
 		epx_pixel_t d;
 		if (flags & EPX_FLAG_BLEND) {
@@ -2691,10 +2692,8 @@ void epx_pixmap_scale_area(epx_pixmap_t* src, epx_pixmap_t* dst,
 		    d = s;
 		dst->func.pack(d, dstp);
 		dstp += bytes_per_pixel;
-		xsf += xs;
 	}
 	dstp = dstp0 + dst->bytes_per_row;
-	ysf += ys;
     }
     if (tmp != NULL)
 	epx_pixmap_destroy(tmp);
