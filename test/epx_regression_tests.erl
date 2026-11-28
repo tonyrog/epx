@@ -364,6 +364,25 @@ d26_sub_parent_test() ->
     erlang:garbage_collect(),
     [16 = epx:pixmap_info(epx:pixmap_info(S, parent), width) || S <- Subs].
 
+%% 44. a draw the backend takes before the pixmap's attach, or after
+%% its detach, draws nothing (x11 was given a NULL image). The attach
+%% takes a second process to race, the detach does not.
+d44_draw_unattached_test() ->
+    {ok, _} = application:ensure_all_started(epx),
+    Be = epx_backend:default(),
+    Win = epx:window_create(0, 0, 16, 16),
+    ok = epx:window_attach(Win, Be),
+    P = new(16, 16),
+    ok = epx:pixmap_attach(P, Be),
+    ok = epx:pixmap_detach(P),
+    %% badarg if the backend took the detach first
+    try epx:pixmap_draw(P, Win, 0, 0, 0, 0, 16, 16)
+    catch error:badarg -> ok
+    end,
+    ok = epx:window_sync(Win),
+    receive {epx_event, Win, synced} -> ok after 5000 -> exit(no_sync) end,
+    ok = epx:window_detach(Win).
+
 %% 7. a row longer than an int can address is refused
 d7_row_stride_test() ->
     ?assertError(badarg, epx:pixmap_create(600000000, 2, argb)).
