@@ -2162,12 +2162,11 @@ void epx_pixmap_copy_to(epx_pixmap_t* src, epx_pixmap_t* dst)
 }
 
 
-void epx_pixmap_scroll_left(epx_pixmap_t* src, epx_pixmap_t* dst,
-			    int rotate, unsigned int amount, epx_pixel_t fill)
+// scroll the w by h area at 0,0 left, w and h no more than the common size
+static void scroll_area_left(epx_pixmap_t* src, epx_pixmap_t* dst,
+			     unsigned int w, unsigned int h,
+			     int rotate, unsigned int amount, epx_pixel_t fill)
 {
-    unsigned int w = (src->width < dst->width) ? src->width : dst->width;
-    unsigned int h = (src->height < dst->height) ? src->height : dst->height;
-
     if ((w == 0) || (h == 0))
 	return;
     if (rotate) {
@@ -2197,12 +2196,11 @@ void epx_pixmap_scroll_left(epx_pixmap_t* src, epx_pixmap_t* dst,
     }
 }
 
-void epx_pixmap_scroll_right(epx_pixmap_t* src, epx_pixmap_t* dst,
-			     int rotate, unsigned int amount, epx_pixel_t fill)
+// scroll the w by h area at 0,0 right, w and h no more than the common size
+static void scroll_area_right(epx_pixmap_t* src, epx_pixmap_t* dst,
+			      unsigned int w, unsigned int h,
+			      int rotate, unsigned int amount, epx_pixel_t fill)
 {
-    unsigned int w = (src->width < dst->width) ? src->width : dst->width;
-    unsigned int h = (src->height < dst->height) ? src->height : dst->height;
-
     if ((w == 0) || (h == 0))
 	return;
     if (rotate) {
@@ -2229,6 +2227,22 @@ void epx_pixmap_scroll_right(epx_pixmap_t* src, epx_pixmap_t* dst,
 	epx_fill_area(dst->data, dst->bytes_per_row, dst->pixel_format, fill,
 		      amount, h);
     }
+}
+
+void epx_pixmap_scroll_left(epx_pixmap_t* src, epx_pixmap_t* dst,
+			    int rotate, unsigned int amount, epx_pixel_t fill)
+{
+    unsigned int w = (src->width < dst->width) ? src->width : dst->width;
+    unsigned int h = (src->height < dst->height) ? src->height : dst->height;
+    scroll_area_left(src, dst, w, h, rotate, amount, fill);
+}
+
+void epx_pixmap_scroll_right(epx_pixmap_t* src, epx_pixmap_t* dst,
+			     int rotate, unsigned int amount, epx_pixel_t fill)
+{
+    unsigned int w = (src->width < dst->width) ? src->width : dst->width;
+    unsigned int h = (src->height < dst->height) ? src->height : dst->height;
+    scroll_area_right(src, dst, w, h, rotate, amount, fill);
 }
 
 // scroll rows: dst row i = src row (i+amount) mod h when up,
@@ -2313,19 +2327,20 @@ void epx_pixmap_scroll(epx_pixmap_t* src, epx_pixmap_t* dst,
 		       int horizontal, int vertical,
 		       int rotate, epx_pixel_t fill)
 {
+    unsigned int w = (src->width < dst->width) ? src->width : dst->width;
+    unsigned int h = (src->height < dst->height) ? src->height : dst->height;
+
     // a scroll by 0,0 between two pixmaps is a copy
     if ((vertical == 0) && (horizontal == 0)) {
-	if (src != dst) {
-	    unsigned int w = (src->width < dst->width) ? src->width : dst->width;
-	    unsigned int h = (src->height < dst->height) ? src->height : dst->height;
+	if (src != dst)
 	    epx_copy_area(src->data, src->bytes_per_row, src->pixel_format,
 			  dst->data, dst->bytes_per_row, dst->pixel_format,
 			  w, h);
-	}
 	return;
     }
     // vertical first, src -> dst, then horizontal on dst (the
-    // horizontal step must not read src again)
+    // horizontal step must not read src again), both within the
+    // common area w by h of src and dst
     if (vertical>0)
 	epx_pixmap_scroll_up(src, dst, rotate, vertical, fill);
     else if (vertical < 0)
@@ -2333,9 +2348,9 @@ void epx_pixmap_scroll(epx_pixmap_t* src, epx_pixmap_t* dst,
     if (vertical != 0)
 	src = dst;
     if (horizontal>0)
-	epx_pixmap_scroll_right(src, dst, rotate, horizontal, fill);
+	scroll_area_right(src, dst, w, h, rotate, horizontal, fill);
     else if (horizontal < 0)
-	epx_pixmap_scroll_left(src, dst, rotate, -horizontal, fill);
+	scroll_area_left(src, dst, w, h, rotate, -horizontal, fill);
 }
 
 
