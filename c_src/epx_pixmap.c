@@ -2627,6 +2627,49 @@ static void pixmap_shrink_x2(epx_pixmap_t* src, epx_rect_t* sr,
     }
 }
 
+// The pixel index epx_interp takes for coordinate x
+static int interp_index(float x)
+{
+    float fx = x-0.5;
+    return (int) floorf(fx);
+}
+
+// Bound the samples of a scale along one axis. Index n maps to
+// n*s/d+0.5, and epx_interp reads the source for an index lo-1..hi,
+// lo..hi being its clip. The indices the mapping puts there are
+// *nmin..*nmax, and the coordinates epx_interp takes as there are
+// *fmin..*fmax, so float rounding never moves a sample past the edge.
+static void scale_bound(int lo, int hi, unsigned int s, unsigned int d,
+			int64_t* nmin, int64_t* nmax,
+			float* fmin, float* fmax)
+{
+    int64_t a = ((int64_t)lo-1)*d;  // n >= a/s
+    int64_t b = ((int64_t)hi+1)*d;  // n < b/s
+    float f;
+
+    if ((s == 0) || (hi < lo)) {
+	*nmin = 1;
+	*nmax = 0;
+	return;
+    }
+    *nmin = (a >= 0) ? (a+s-1)/s : -((-a)/s);
+    *nmax = ((b >= 0) ? (b+s-1)/s : -((-b)/s)) - 1;
+
+    f = hi+1.5;
+    while(interp_index(f) > hi)
+	f = nextafterf(f, -INFINITY);
+    while(interp_index(nextafterf(f, INFINITY)) <= hi)
+	f = nextafterf(f, INFINITY);
+    *fmax = f;
+
+    f = lo-0.5;
+    while(interp_index(f) < lo-1)
+	f = nextafterf(f, INFINITY);
+    while(interp_index(nextafterf(f, -INFINITY)) >= lo-1)
+	f = nextafterf(f, -INFINITY);
+    *fmin = f;
+}
+
 //
 // Take the src pixels and transform them to new width,height
 // and place pixels in dst.
@@ -2641,6 +2684,8 @@ void epx_pixmap_scale_area(epx_pixmap_t* src, epx_pixmap_t* dst,
     epx_rect_t sr, dr, r;
     int x, y;
     float xs, ys;
+    int64_t nx0, nx1, ny0, ny1;
+    float fx0, fx1, fy0, fy1;
     uint8_t* dstp;
     unsigned int bytes_per_pixel;
     epx_pixmap_t* tmp = NULL;
@@ -2671,19 +2716,33 @@ void epx_pixmap_scale_area(epx_pixmap_t* src, epx_pixmap_t* dst,
 	src = tmp;
     }
 
+    scale_bound(epx_rect_left(&src->clip), epx_rect_right(&src->clip),
+		w_src, w_dst, &nx0, &nx1, &fx0, &fx1);
+    scale_bound(epx_rect_top(&src->clip), epx_rect_bottom(&src->clip),
+		h_src, h_dst, &ny0, &ny1, &fy0, &fy1);
+
     dstp = EPX_PIXEL_ADDR(dst,dr.xy.x,dr.xy.y);
     bytes_per_pixel = dst->bytes_per_pixel;
 
     // map each row and column from its index, a running sum of
     // ys or xs drifts past the source edge on a large target
     for (y = 0; y < (int) dr.wh.height; y++) {
-	float ysf = (sr.xy.y+y)*(float)h_src/h_dst+0.5;
+	int ny = sr.xy.y+y;
+	float ysf = ny*(float)h_src/h_dst+0.5;
 	uint8_t* dstp0 = dstp;
+
+	if ((ny >= ny0) && (ny <= ny1))
+	    ysf = epx_min_float(epx_max_float(ysf, fy0), fy1);
 	
 	for (x = 0; x < (int) dr.wh.width; x++) {
-		float xsf = (sr.xy.x+x)*(float)w_src/w_dst+0.5;
-		epx_pixel_t s = epx_interp(src,xsf,ysf);
+		int nx = sr.xy.x+x;
+		float xsf = nx*(float)w_src/w_dst+0.5;
+		epx_pixel_t s;
 		epx_pixel_t d;
+
+		if ((nx >= nx0) && (nx <= nx1))
+		    xsf = epx_min_float(epx_max_float(xsf, fx0), fx1);
+		s = epx_interp(src,xsf,ysf);
 		if (flags & EPX_FLAG_BLEND) {
 		    d = dst->func.unpack(dstp);
 		    d = epx_pixel_blend(s.a, s, d);
