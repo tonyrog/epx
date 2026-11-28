@@ -478,6 +478,19 @@ d27_scroll_two_pixmaps_test() ->
     ok = epx:pixmap_scroll(numbered(4,4), Dst2, 0, 0, false, {255,77,0,0}),
     ?assertEqual(lists:seq(0,15), nums(Dst2)).
 
+%% 47. a scale that halves an odd height or width reads the source
+%% only, so a source of one color scales to that color
+d47_shrink_odd_test() ->
+    [begin
+	 S = epx:pixmap_create(W, H, argb),
+	 epx:pixmap_fill_area(S, 0, 0, W, H, {255,0,255,0}),
+	 D = epx:pixmap_create(4, 4, argb),
+	 ok = epx:pixmap_scale(S, D, 4, 4),
+	 ?assertEqual([{255,0,255,0}],
+		      lists:usort([px(D,X,Y) || Y <- lists:seq(0,3),
+						X <- lists:seq(0,3)]))
+     end || {W,H} <- [{12,9},{9,12}]].
+
 %% 38. a wrapped scroll in place needs no buffer (rotation by reversal)
 d38_rotate_in_place_test() ->
     P = numbered(4, 3),
