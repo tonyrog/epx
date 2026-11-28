@@ -476,6 +476,15 @@ d46_interp_axes_test() ->
     {255,28,0,0} = epx:pixmap_interp_pixel(P, 0.5, 1.4),
     {255,19,0,0} = epx:pixmap_interp_pixel(P, 1.4, 0.5).
 
+%% a sample past an edge takes the pixels on that edge only
+d46_interp_edge_test() ->
+    P = interp_2x2(),
+    {255,15,0,0} = epx:pixmap_interp_pixel(P, 1.0, 0.1),
+    {255,35,0,0} = epx:pixmap_interp_pixel(P, 1.0, 1.9),
+    {255,30,0,0} = epx:pixmap_interp_pixel(P, 0.5, 1.9),
+    {255,20,0,0} = epx:pixmap_interp_pixel(P, 0.1, 1.0),
+    {255,30,0,0} = epx:pixmap_interp_pixel(P, 1.9, 1.0).
+
 %% 34. a polygon that is not a list is badarg
 d34_poly_badarg_test() ->
     P = new(4, 4),

@@ -1428,6 +1428,7 @@ inline epx_pixel_t epx_interp(epx_pixmap_t* src, float x, float y)
 	// fprintf(stderr, "(%f,%f) (%f,%f) (%d,%d) 15\r\n", x, y, fx, fy, ix, iy);
     }
     else {
+	// a pixel outside clip takes the one inside on its row or column
 	int pset = 0;
 	p00 = p01 = p10 = p11 = epx_pixel_rgb(0,0,0);
 	if (epx_point_xy_in_rect(ix,iy,r)) {
@@ -1439,22 +1440,21 @@ inline epx_pixel_t epx_interp(epx_pixmap_t* src, float x, float y)
 	if (epx_point_xy_in_rect(ix+1,iy,r)) {
 	    ptr = EPX_PIXEL_ADDR(src,ix+1,iy);
 	    p01 = src->func.unpack(ptr);
-	    if (!(pset & (1<<0))) p00 = p01;
-	    p10 = p11 = p01;
+	    if (!(pset & (1<<0))) p00 = p10 = p01;
+	    p11 = p01;
 	    pset |= (1<<1);
 	}
 	if (epx_point_xy_in_rect(ix,iy+1,r)) {
 	    ptr = EPX_PIXEL_ADDR(src,ix,iy+1);
 	    p10 = src->func.unpack(ptr);
-	    if (!(pset & (1<<0))) p00 = p10;
-	    if (!(pset & (1<<1))) p01 = p10;
+	    if (!(pset & (1<<0))) p00 = p01 = p10;
 	    p11 = p10;
 	    pset |= (1<<2);
 	}
 	if (epx_point_xy_in_rect(ix+1,iy+1,r)) {
 	    ptr = EPX_PIXEL_ADDR(src,ix+1,iy+1);
 	    p11 = src->func.unpack(ptr);
-	    if (!(pset & (1<<0))) p00 = p11;
+	    if (pset == 0) p00 = p11;
 	    if (!(pset & (1<<1))) p01 = p11;
 	    if (!(pset & (1<<2))) p10 = p11;
 	    pset |= (1<<3);
