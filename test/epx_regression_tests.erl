@@ -510,6 +510,30 @@ d34_poly_badarg_test() ->
     ?assertError(badarg, epx:pixmap_draw_poly(P, solid_gc(), notalist)),
     ?assertError(badarg, epx:pixmap_draw_poly(P, solid_gc(), notalist, 0, 0)).
 
+%% 41. a scale to many rows or columns keeps the last of them in the
+%% source: it is the source's last, and none is transparent
+d41_scale_rows_test() ->
+    S = epx:pixmap_create(4, 4, argb),
+    [epx:pixmap_fill_area(S, 0, Y, 4, 1, {255,10,20,30+Y}) ||
+	Y <- lists:seq(0,3)],
+    [begin
+	 D = epx:pixmap_create(1, H, argb),
+	 ok = epx:pixmap_scale(S, D, 1, H),
+	 {255,10,20,33} = px(D, 0, H-1),
+	 [] = [P || <<P:32>> <= epx:pixmap_get_pixels(D, 0, 0, 1, H), P =:= 0]
+     end || H <- [70000, 131072, 131073, 140000]].
+
+d41_scale_cols_test() ->
+    S = epx:pixmap_create(4, 4, argb),
+    [epx:pixmap_fill_area(S, X, 0, 1, 4, {255,10,20,30+X}) ||
+	X <- lists:seq(0,3)],
+    [begin
+	 D = epx:pixmap_create(W, 1, argb),
+	 ok = epx:pixmap_scale(S, D, W, 1),
+	 {255,10,20,33} = px(D, W-1, 0),
+	 [] = [P || <<P:32>> <= epx:pixmap_get_pixels(D, 0, 0, W, 1), P =:= 0]
+     end || W <- [70000, 131072, 131073, 140000]].
+
 %% 27 + 28. a scroll between two pixmaps does both steps, 0,0 copies
 d27_scroll_two_pixmaps_test() ->
     Dst = epx:pixmap_create(4, 4, rgb),
