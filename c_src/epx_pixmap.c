@@ -2592,26 +2592,32 @@ void epx_pixmap_rotate_area(epx_pixmap_t* src, epx_pixmap_t* dst, float angle,
 
 // shrink src a factor of 2 into
 // dst[i/2][j/2] = (src[i][j]+src[i+1][j]+src[i][j+1]+src[i+1][j+1])/4;
+// an odd last row or column of sr takes itself for the one past it,
+// so dst gets (w+1)/2 by (h+1)/2 pixels and src is read within sr
 // 
 static void pixmap_shrink_x2(epx_pixmap_t* src, epx_rect_t* sr,
 			     epx_pixmap_t* dst, epx_rect_t* dr)
 {
     int sx, sy;
     int dx, dy;
+    int x1 = epx_rect_right(sr);
+    int y1 = epx_rect_bottom(sr);
 
     dy = dr->xy.y;
-    for (sy = sr->xy.y; sy < (int)sr->wh.height; sy += 2) {
+    for (sy = sr->xy.y; sy <= y1; sy += 2) {
+	unsigned int row = (sy < y1) ? src->bytes_per_row : 0;
 	dx = dr->xy.x;
-	for (sx = sr->xy.x; sx < (int)sr->wh.width; sx += 2) {
+	for (sx = sr->xy.x; sx <= x1; sx += 2) {
+	    unsigned int col = (sx < x1) ? src->bytes_per_pixel : 0;
 	    epx_pixel_t p00,p01,p10,p11;
 	    epx_pixel_t d;
 	    uint8_t* ptr = EPX_PIXEL_ADDR(src, sx, sy);
 	    p00 = src->func.unpack(ptr);
-	    ptr += src->bytes_per_pixel;
+	    ptr += col;
 	    p01 = src->func.unpack(ptr);
-	    ptr += src->bytes_per_row;
+	    ptr += row;
 	    p11 = src->func.unpack(ptr);
-	    ptr -= src->bytes_per_pixel;
+	    ptr -= col;
 	    p10 = src->func.unpack(ptr);
 
 	    d.r = (p00.r + p01.r + p10.r + p11.r)/4;
@@ -2658,14 +2664,15 @@ void epx_pixmap_scale_area(epx_pixmap_t* src, epx_pixmap_t* dst,
     if ((xs >= 2.0) && (ys >= 2.0)) { // shrink
 	tmp = epx_pixmap_create(w_src, h_src, dst->pixel_format);
 	epx_pixmap_copy_to(src, tmp);
+	epx_rect_intersect(&r, &tmp->clip, &r);
 
 	while ((xs >= 2.0) && (ys >= 2.0)) {
 	    pixmap_shrink_x2(tmp, &r, tmp, &r);
 	    // fprintf(stderr, "shrink %d => %d\r\n", r.wh.width, r.wh.width/2);
 	    xs /= 2.0;
 	    ys /= 2.0;
-	    r.wh.width /= 2;
-	    r.wh.height /= 2;
+	    r.wh.width = (r.wh.width+1)/2;
+	    r.wh.height = (r.wh.height+1)/2;
 	}
 	src = tmp;
     }
