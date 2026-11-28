@@ -489,6 +489,31 @@ d38_rotate_in_place_test() ->
     ok = epx:pixmap_scroll(S, S, 0, 1, true, {255,0,0,0}),
     [0,5,6,3, 4,9,10,7, 8,1,2,11] = nums(P).
 
+%% 39. a scroll by both amounts stays in the common area of the two
+filled(W, H) ->
+    P = epx:pixmap_create(W, H, rgb),
+    epx:pixmap_fill(P, {255,99,0,0}),
+    P.
+
+d39_scroll_fill_test() ->
+    T = filled(4, 4),
+    ok = epx:pixmap_scroll(numbered(2,2), T, 1, 1, false, {255,77,0,0}),
+    [77,2,99,99, 77,77,99,99, 99,99,99,99, 99,99,99,99] = nums(T).
+
+d39_scroll_rotate_test() ->
+    T = filled(4, 4),
+    ok = epx:pixmap_scroll(numbered(2,2), T, 1, 1, true, {255,77,0,0}),
+    [3,2,99,99, 1,0,99,99, 99,99,99,99, 99,99,99,99] = nums(T).
+
+%% a target wider only, and one taller but narrower
+d39_scroll_one_axis_test() ->
+    T = filled(4, 3),
+    ok = epx:pixmap_scroll(numbered(2,3), T, -1, -1, false, {255,77,0,0}),
+    [77,77,99,99, 1,77,99,99, 3,77,99,99] = nums(T),
+    U = filled(2, 4),
+    ok = epx:pixmap_scroll(numbered(3,2), U, 1, -1, false, {255,77,0,0}),
+    [77,77, 77,0, 99,99, 99,99] = nums(U).
+
 %% 19. a window larger than a window system takes is refused
 d19_window_size_test() ->
     ?assertError(badarg, epx:window_create(0, 0, 40000, 100)),
