@@ -20,6 +20,7 @@
  */
 #include <memory.h>
 #include <math.h>
+#include <limits.h>
 #include "../include/epx_pixel.h"
 #include "../include/epx_pixmap.h"
 #include "../include/epx_gc.h"
@@ -472,45 +473,87 @@ void draw_line_twin(epx_pixmap_t* pixmap,
 }
 
 
+// The pixels on row y of the line from (x0,y0) to (x1,y1) one pixel wide,
+// *xl .. *xr: the pixels trace_line_1 steps to (and the horizontal and
+// vertical primitives draw). With l the longer and s the shorter of
+// |x1-x0| and |y1-y0|, the pixel k steps from (x0,y0) along the longer
+// axis is (2*k*s + l) / (2*l) steps along the shorter: a tie goes towards
+// (x1,y1), so the pixels depend on the direction of the line.
+// Return 0 if row y has none.
+int epx_line_row_span(int x0, int y0, int x1, int y1, int y,
+		      int* xl, int* xr)
+{
+    int64_t a = (x1 < x0) ? (int64_t)x0 - x1 : (int64_t)x1 - x0;
+    int64_t b = (y1 < y0) ? (int64_t)y0 - y1 : (int64_t)y1 - y0;
+    int64_t v = (y1 < y0) ? (int64_t)y0 - y : (int64_t)y - y0; // y steps
+    int64_t k0, k1;  // first and last x steps on the row
+
+    if ((v < 0) || (v > b))
+	return 0;
+    if (b == 0) {         // horizontal, the whole line
+	k0 = 0;
+	k1 = a;
+    }
+    else if (a <= b) {    // one pixel on each row
+	k0 = k1 = (2*v*a + b) / (2*b);
+    }
+    else {                // the x steps that land on y step v
+	k0 = (v == 0) ? 0 : (2*v*a - a + 2*b - 1) / (2*b);
+	k1 = (2*v*a + a + 2*b - 1) / (2*b) - 1;
+	if (k1 > a) k1 = a;
+    }
+    if (x1 < x0) {
+	*xl = x0 - (int) k1;
+	*xr = x0 - (int) k0;
+    }
+    else {
+	*xl = x0 + (int) k0;
+	*xr = x0 + (int) k1;
+    }
+    return 1;
+}
+
+// widen [*xl,*xr] with the pixels on row y of the line (x0,y0)-(x1,y1)
+static void row_span_add(int x0, int y0, int x1, int y1, int y,
+			 int* xl, int* xr)
+{
+    int l, r;
+
+    if (epx_line_row_span(x0, y0, x1, y1, y, &l, &r)) {
+	if (l < *xl) *xl = l;
+	if (r > *xr) *xr = r;
+    }
+}
+
+// Fill the triangle (x0,y0),(x1,y1),(x2,y2): on each row every pixel
+// from the leftmost to the rightmost pixel of the three edges, as
+// epx_pixmap_draw_triangle draws them with no fill one pixel wide, so
+// the fill covers its edges and corners. Each pixel is drawn once
+// (blending) and only rows in the clip are scanned.
 void epx_fill_triangle(epx_pixmap_t* pixmap,
 		       int x0, int y0,
 		       int x1, int y1,
 		       int x2, int y2,
 		       epx_flags_t flags, epx_pixel_t fg)
 {
-    epx_line_t line1;
-    epx_line_t line2;
+    int ytop = (y0 < y1) ? y0 : y1;
+    int ybot = (y0 > y1) ? y0 : y1;
+    int y;
 
-    // sort so that y0 <= y1 <= y2
-    // fixme: swap edge/vertex flags
-    if (y0 > y1) { epx_swap_int(x0,x1); epx_swap_int(y0,y1);  }
-    if (y1 > y2) { epx_swap_int(x1,x2); epx_swap_int(y1,y2);  }
-    if (y0 > y1) { epx_swap_int(x0,x1); epx_swap_int(y0,y1);  }
+    if (y2 < ytop) ytop = y2;
+    if (y2 > ybot) ybot = y2;
+    if (ytop < epx_rect_top(&pixmap->clip))    ytop = epx_rect_top(&pixmap->clip);
+    if (ybot > epx_rect_bottom(&pixmap->clip)) ybot = epx_rect_bottom(&pixmap->clip);
 
-    if (y0 == y1) {
-	set_p0(pixmap, &line1, x0, y0);
-	set_p1(pixmap, &line1, x2, y2);
-	set_p0(pixmap, &line2, x1, y1);
-	set_p1(pixmap, &line2, x2, y2);
-	trace_line_2(pixmap, &line1, &line2, flags, fg);
-    }
-    else if (y1 == y2) {
-	set_p0(pixmap, &line1, x0, y0);
-	set_p1(pixmap, &line1, x1, y1);
-	set_p0(pixmap, &line2, x0, y0);
-	set_p1(pixmap, &line2, x2, y2);
-	trace_line_2(pixmap, &line1, &line2, flags, fg);
-    }
-    else {
-	set_p0(pixmap, &line1, x0, y0);
-	set_p1(pixmap, &line1, x1, y1);
+    for (y = ytop; y <= ybot; y++) {
+	int xl = INT_MAX;
+	int xr = INT_MIN;
 
-	set_p0(pixmap, &line2, x0, y0);
-	set_p1(pixmap, &line2, x2, y2);
-
-	trace_line_2(pixmap, &line1, &line2, flags, fg);
-	set_p1(pixmap, &line1, x2, y2);
-	trace_line_2(pixmap, &line1, &line2, flags, fg);
+	row_span_add(x0, y0, x1, y1, y, &xl, &xr);
+	row_span_add(x1, y1, x2, y2, y, &xl, &xr);
+	row_span_add(x2, y2, x0, y0, y, &xl, &xr);
+	if (xl <= xr)
+	    epx_draw_line_horizontal(pixmap, xl, xr, y, flags, fg);
     }
 }
 
