@@ -1372,6 +1372,7 @@ static void filter_area(uint8_t* src, int src_wb, epx_format_t src_pt,
  */
 
 // SSE2?
+// p01 is the pixel right of p00 and p10 the pixel below it
 inline epx_pixel_t bilinear(epx_pixel_t p00, epx_pixel_t p01,
 			    epx_pixel_t p10, epx_pixel_t p11,
 			    float_t x, float_t y)
@@ -1380,8 +1381,8 @@ inline epx_pixel_t bilinear(epx_pixel_t p00, epx_pixel_t p01,
     epx_pixel_t p;
     
     w00 = (1-x)*(1-y);
-    w01 = (1-x)*y;
-    w10 = x*(1-y);
+    w01 = x*(1-y);
+    w10 = (1-x)*y;
     w11 = x*y;
 
     p.r = roundf(w00*p00.r + w01*p01.r + w10*p10.r + w11*p11.r);
@@ -1427,6 +1428,7 @@ inline epx_pixel_t epx_interp(epx_pixmap_t* src, float x, float y)
 	// fprintf(stderr, "(%f,%f) (%f,%f) (%d,%d) 15\r\n", x, y, fx, fy, ix, iy);
     }
     else {
+	// a pixel outside clip takes the one inside on its row or column
 	int pset = 0;
 	p00 = p01 = p10 = p11 = epx_pixel_rgb(0,0,0);
 	if (epx_point_xy_in_rect(ix,iy,r)) {
@@ -1438,22 +1440,21 @@ inline epx_pixel_t epx_interp(epx_pixmap_t* src, float x, float y)
 	if (epx_point_xy_in_rect(ix+1,iy,r)) {
 	    ptr = EPX_PIXEL_ADDR(src,ix+1,iy);
 	    p01 = src->func.unpack(ptr);
-	    if (!(pset & (1<<0))) p00 = p01;
-	    p10 = p11 = p01;
+	    if (!(pset & (1<<0))) p00 = p10 = p01;
+	    p11 = p01;
 	    pset |= (1<<1);
 	}
 	if (epx_point_xy_in_rect(ix,iy+1,r)) {
 	    ptr = EPX_PIXEL_ADDR(src,ix,iy+1);
 	    p10 = src->func.unpack(ptr);
-	    if (!(pset & (1<<0))) p00 = p10;
-	    if (!(pset & (1<<1))) p01 = p10;
+	    if (!(pset & (1<<0))) p00 = p01 = p10;
 	    p11 = p10;
 	    pset |= (1<<2);
 	}
 	if (epx_point_xy_in_rect(ix+1,iy+1,r)) {
 	    ptr = EPX_PIXEL_ADDR(src,ix+1,iy+1);
 	    p11 = src->func.unpack(ptr);
-	    if (!(pset & (1<<0))) p00 = p11;
+	    if (pset == 0) p00 = p11;
 	    if (!(pset & (1<<1))) p01 = p11;
 	    if (!(pset & (1<<2))) p10 = p11;
 	    pset |= (1<<3);
@@ -2161,12 +2162,11 @@ void epx_pixmap_copy_to(epx_pixmap_t* src, epx_pixmap_t* dst)
 }
 
 
-void epx_pixmap_scroll_left(epx_pixmap_t* src, epx_pixmap_t* dst,
-			    int rotate, unsigned int amount, epx_pixel_t fill)
+// scroll the w by h area at 0,0 left, w and h no more than the common size
+static void scroll_area_left(epx_pixmap_t* src, epx_pixmap_t* dst,
+			     unsigned int w, unsigned int h,
+			     int rotate, unsigned int amount, epx_pixel_t fill)
 {
-    unsigned int w = (src->width < dst->width) ? src->width : dst->width;
-    unsigned int h = (src->height < dst->height) ? src->height : dst->height;
-
     if ((w == 0) || (h == 0))
 	return;
     if (rotate) {
@@ -2196,12 +2196,11 @@ void epx_pixmap_scroll_left(epx_pixmap_t* src, epx_pixmap_t* dst,
     }
 }
 
-void epx_pixmap_scroll_right(epx_pixmap_t* src, epx_pixmap_t* dst,
-			     int rotate, unsigned int amount, epx_pixel_t fill)
+// scroll the w by h area at 0,0 right, w and h no more than the common size
+static void scroll_area_right(epx_pixmap_t* src, epx_pixmap_t* dst,
+			      unsigned int w, unsigned int h,
+			      int rotate, unsigned int amount, epx_pixel_t fill)
 {
-    unsigned int w = (src->width < dst->width) ? src->width : dst->width;
-    unsigned int h = (src->height < dst->height) ? src->height : dst->height;
-
     if ((w == 0) || (h == 0))
 	return;
     if (rotate) {
@@ -2228,6 +2227,22 @@ void epx_pixmap_scroll_right(epx_pixmap_t* src, epx_pixmap_t* dst,
 	epx_fill_area(dst->data, dst->bytes_per_row, dst->pixel_format, fill,
 		      amount, h);
     }
+}
+
+void epx_pixmap_scroll_left(epx_pixmap_t* src, epx_pixmap_t* dst,
+			    int rotate, unsigned int amount, epx_pixel_t fill)
+{
+    unsigned int w = (src->width < dst->width) ? src->width : dst->width;
+    unsigned int h = (src->height < dst->height) ? src->height : dst->height;
+    scroll_area_left(src, dst, w, h, rotate, amount, fill);
+}
+
+void epx_pixmap_scroll_right(epx_pixmap_t* src, epx_pixmap_t* dst,
+			     int rotate, unsigned int amount, epx_pixel_t fill)
+{
+    unsigned int w = (src->width < dst->width) ? src->width : dst->width;
+    unsigned int h = (src->height < dst->height) ? src->height : dst->height;
+    scroll_area_right(src, dst, w, h, rotate, amount, fill);
 }
 
 // scroll rows: dst row i = src row (i+amount) mod h when up,
@@ -2312,19 +2327,20 @@ void epx_pixmap_scroll(epx_pixmap_t* src, epx_pixmap_t* dst,
 		       int horizontal, int vertical,
 		       int rotate, epx_pixel_t fill)
 {
+    unsigned int w = (src->width < dst->width) ? src->width : dst->width;
+    unsigned int h = (src->height < dst->height) ? src->height : dst->height;
+
     // a scroll by 0,0 between two pixmaps is a copy
     if ((vertical == 0) && (horizontal == 0)) {
-	if (src != dst) {
-	    unsigned int w = (src->width < dst->width) ? src->width : dst->width;
-	    unsigned int h = (src->height < dst->height) ? src->height : dst->height;
+	if (src != dst)
 	    epx_copy_area(src->data, src->bytes_per_row, src->pixel_format,
 			  dst->data, dst->bytes_per_row, dst->pixel_format,
 			  w, h);
-	}
 	return;
     }
     // vertical first, src -> dst, then horizontal on dst (the
-    // horizontal step must not read src again)
+    // horizontal step must not read src again), both within the
+    // common area w by h of src and dst
     if (vertical>0)
 	epx_pixmap_scroll_up(src, dst, rotate, vertical, fill);
     else if (vertical < 0)
@@ -2332,9 +2348,9 @@ void epx_pixmap_scroll(epx_pixmap_t* src, epx_pixmap_t* dst,
     if (vertical != 0)
 	src = dst;
     if (horizontal>0)
-	epx_pixmap_scroll_right(src, dst, rotate, horizontal, fill);
+	scroll_area_right(src, dst, w, h, rotate, horizontal, fill);
     else if (horizontal < 0)
-	epx_pixmap_scroll_left(src, dst, rotate, -horizontal, fill);
+	scroll_area_left(src, dst, w, h, rotate, -horizontal, fill);
 }
 
 
@@ -2592,26 +2608,32 @@ void epx_pixmap_rotate_area(epx_pixmap_t* src, epx_pixmap_t* dst, float angle,
 
 // shrink src a factor of 2 into
 // dst[i/2][j/2] = (src[i][j]+src[i+1][j]+src[i][j+1]+src[i+1][j+1])/4;
+// an odd last row or column of sr takes itself for the one past it,
+// so dst gets (w+1)/2 by (h+1)/2 pixels and src is read within sr
 // 
 static void pixmap_shrink_x2(epx_pixmap_t* src, epx_rect_t* sr,
 			     epx_pixmap_t* dst, epx_rect_t* dr)
 {
     int sx, sy;
     int dx, dy;
+    int x1 = epx_rect_right(sr);
+    int y1 = epx_rect_bottom(sr);
 
     dy = dr->xy.y;
-    for (sy = sr->xy.y; sy < (int)sr->wh.height; sy += 2) {
+    for (sy = sr->xy.y; sy <= y1; sy += 2) {
+	unsigned int row = (sy < y1) ? src->bytes_per_row : 0;
 	dx = dr->xy.x;
-	for (sx = sr->xy.x; sx < (int)sr->wh.width; sx += 2) {
+	for (sx = sr->xy.x; sx <= x1; sx += 2) {
+	    unsigned int col = (sx < x1) ? src->bytes_per_pixel : 0;
 	    epx_pixel_t p00,p01,p10,p11;
 	    epx_pixel_t d;
 	    uint8_t* ptr = EPX_PIXEL_ADDR(src, sx, sy);
 	    p00 = src->func.unpack(ptr);
-	    ptr += src->bytes_per_pixel;
+	    ptr += col;
 	    p01 = src->func.unpack(ptr);
-	    ptr += src->bytes_per_row;
+	    ptr += row;
 	    p11 = src->func.unpack(ptr);
-	    ptr -= src->bytes_per_pixel;
+	    ptr -= col;
 	    p10 = src->func.unpack(ptr);
 
 	    d.r = (p00.r + p01.r + p10.r + p11.r)/4;
@@ -2702,6 +2724,7 @@ void epx_pixmap_scale_area(epx_pixmap_t* src, epx_pixmap_t* dst,
     if ((xs >= 2.0) && (ys >= 2.0)) { // shrink
 	tmp = epx_pixmap_create(w_src, h_src, dst->pixel_format);
 	epx_pixmap_copy_to(src, tmp);
+	epx_rect_intersect(&r, &tmp->clip, &r);
 
 	while ((xs >= 2.0) && (ys >= 2.0)) {
 	    pixmap_shrink_x2(tmp, &r, tmp, &r);

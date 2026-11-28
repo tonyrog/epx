@@ -364,6 +364,25 @@ d26_sub_parent_test() ->
     erlang:garbage_collect(),
     [16 = epx:pixmap_info(epx:pixmap_info(S, parent), width) || S <- Subs].
 
+%% 44. a draw the backend takes before the pixmap's attach, or after
+%% its detach, draws nothing (x11 was given a NULL image). The attach
+%% takes a second process to race, the detach does not.
+d44_draw_unattached_test() ->
+    {ok, _} = application:ensure_all_started(epx),
+    Be = epx_backend:default(),
+    Win = epx:window_create(0, 0, 16, 16),
+    ok = epx:window_attach(Win, Be),
+    P = new(16, 16),
+    ok = epx:pixmap_attach(P, Be),
+    ok = epx:pixmap_detach(P),
+    %% badarg if the backend took the detach first
+    try epx:pixmap_draw(P, Win, 0, 0, 0, 0, 16, 16)
+    catch error:badarg -> ok
+    end,
+    ok = epx:window_sync(Win),
+    receive {epx_event, Win, synced} -> ok after 5000 -> exit(no_sync) end,
+    ok = epx:window_detach(Win).
+
 %% 7. a row longer than an int can address is refused
 d7_row_stride_test() ->
     ?assertError(badarg, epx:pixmap_create(600000000, 2, argb)).
@@ -463,6 +482,28 @@ d33_color_name_test() ->
     P = new(2, 2),
     ?assertError(badarg, epx:pixmap_fill(P, nosuchcolor)).
 
+%% 46. an interpolated pixel weighs the pixel right of it by the
+%% fraction across and the one below by the fraction down
+interp_2x2() ->
+    P = epx:pixmap_create(2, 2, argb),
+    [epx:pixmap_put_pixel(P, X, Y, {255,R,0,0}) ||
+	{X,Y,R} <- [{0,0,10},{1,0,20},{0,1,30},{1,1,40}]],
+    P.
+
+d46_interp_axes_test() ->
+    P = interp_2x2(),
+    {255,28,0,0} = epx:pixmap_interp_pixel(P, 0.5, 1.4),
+    {255,19,0,0} = epx:pixmap_interp_pixel(P, 1.4, 0.5).
+
+%% a sample past an edge takes the pixels on that edge only
+d46_interp_edge_test() ->
+    P = interp_2x2(),
+    {255,15,0,0} = epx:pixmap_interp_pixel(P, 1.0, 0.1),
+    {255,35,0,0} = epx:pixmap_interp_pixel(P, 1.0, 1.9),
+    {255,30,0,0} = epx:pixmap_interp_pixel(P, 0.5, 1.9),
+    {255,20,0,0} = epx:pixmap_interp_pixel(P, 0.1, 1.0),
+    {255,30,0,0} = epx:pixmap_interp_pixel(P, 1.9, 1.0).
+
 %% 34. a polygon that is not a list is badarg
 d34_poly_badarg_test() ->
     P = new(4, 4),
@@ -502,6 +543,19 @@ d27_scroll_two_pixmaps_test() ->
     ok = epx:pixmap_scroll(numbered(4,4), Dst2, 0, 0, false, {255,77,0,0}),
     ?assertEqual(lists:seq(0,15), nums(Dst2)).
 
+%% 47. a scale that halves an odd height or width reads the source
+%% only, so a source of one color scales to that color
+d47_shrink_odd_test() ->
+    [begin
+	 S = epx:pixmap_create(W, H, argb),
+	 epx:pixmap_fill_area(S, 0, 0, W, H, {255,0,255,0}),
+	 D = epx:pixmap_create(4, 4, argb),
+	 ok = epx:pixmap_scale(S, D, 4, 4),
+	 ?assertEqual([{255,0,255,0}],
+		      lists:usort([px(D,X,Y) || Y <- lists:seq(0,3),
+						X <- lists:seq(0,3)]))
+     end || {W,H} <- [{12,9},{9,12}]].
+
 %% 38. a wrapped scroll in place needs no buffer (rotation by reversal)
 d38_rotate_in_place_test() ->
     P = numbered(4, 3),
@@ -513,8 +567,95 @@ d38_rotate_in_place_test() ->
     ok = epx:pixmap_scroll(S, S, 0, 1, true, {255,0,0,0}),
     [0,5,6,3, 4,9,10,7, 8,1,2,11] = nums(P).
 
+%% 39. a scroll by both amounts stays in the common area of the two
+filled(W, H) ->
+    P = epx:pixmap_create(W, H, rgb),
+    epx:pixmap_fill(P, {255,99,0,0}),
+    P.
+
+d39_scroll_fill_test() ->
+    T = filled(4, 4),
+    ok = epx:pixmap_scroll(numbered(2,2), T, 1, 1, false, {255,77,0,0}),
+    [77,2,99,99, 77,77,99,99, 99,99,99,99, 99,99,99,99] = nums(T).
+
+d39_scroll_rotate_test() ->
+    T = filled(4, 4),
+    ok = epx:pixmap_scroll(numbered(2,2), T, 1, 1, true, {255,77,0,0}),
+    [3,2,99,99, 1,0,99,99, 99,99,99,99, 99,99,99,99] = nums(T).
+
+%% a target wider only, and one taller but narrower
+d39_scroll_one_axis_test() ->
+    T = filled(4, 3),
+    ok = epx:pixmap_scroll(numbered(2,3), T, -1, -1, false, {255,77,0,0}),
+    [77,77,99,99, 1,77,99,99, 3,77,99,99] = nums(T),
+    U = filled(2, 4),
+    ok = epx:pixmap_scroll(numbered(3,2), U, 1, -1, false, {255,77,0,0}),
+    [77,77, 77,0, 99,99, 99,99] = nums(U).
+
 %% 19. a window larger than a window system takes is refused
 d19_window_size_test() ->
     ?assertError(badarg, epx:window_create(0, 0, 40000, 100)),
     ?assertError(badarg, epx:window_create(0, 0, 100, 70000)),
     ?assertError(badarg, epx:window_create(40000, 0, 100, 100)).
+
+%% 45. a filled triangle or polygon covers the edges it draws with no fill
+
+triangle(Style, {X0,Y0,X1,Y1,X2,Y2}) ->
+    P = new(16, 16), G = solid_gc(),
+    epx:gc_set(G, fill_style, Style),
+    ok = epx:pixmap_draw_triangle(P, G, X0, Y0, X1, Y1, X2, Y2),
+    lists:sort(painted(P)).
+
+poly(Style, Points) ->
+    P = new(16, 16), G = solid_gc(),
+    epx:gc_set(G, fill_style, Style),
+    ok = epx:pixmap_draw_poly(P, G, Points),
+    lists:sort(painted(P)).
+
+%% every pixel from the leftmost to the rightmost of Ps on each row
+row_spans(Ps) ->
+    lists:sort([{X,Y} || Y <- lists:usort([Yp || {_,Yp} <- Ps]),
+			 Xs <- [[Xp || {Xp,Yp} <- Ps, Yp =:= Y]],
+			 X <- lists:seq(lists:min(Xs), lists:max(Xs))]).
+
+%% a filled triangle is on each row every pixel from the leftmost to
+%% the rightmost of the pixels its edges draw, its corners among them
+d45_triangle_fill_test() ->
+    T = {10,13,13,14,14,8},
+    Fill = triangle(solid, T),
+    ?assert(lists:member({13,14}, Fill)),
+    ?assertEqual(row_spans(triangle(none, T)), Fill).
+
+%% a triangle with its corners on one row is the line between them
+d45_triangle_row_test() ->
+    [{2,5},{3,5},{4,5},{5,5},{6,5},{7,5},{8,5},{9,5}] =
+	triangle(solid, {2,5,9,5,5,5}).
+
+%% a triangle with its corners at one pixel is that pixel
+d45_triangle_pixel_test() ->
+    [{4,4}] = triangle(solid, {4,4,4,4,4,4}).
+
+%% a filled polygon covers its outline
+d45_poly_fill_test() ->
+    [?assertEqual([], poly(none, Ps) -- poly(solid, Ps)) ||
+	Ps <- [[{2,1},{14,9},{9,7},{7,11}],
+	       [{14,15},{10,7},{14,7},{15,13}],
+	       [{12,3},{3,7},{2,13},{10,5}]]].
+
+%% a blended fill writes each pixel once, its edges among them
+d45_blend_once_test() ->
+    G = solid_gc(),
+    epx:gc_set(G, fill_style, blend),
+    epx:gc_set(G, fill_color, {128,255,0,0}),
+    R = new(1, 1),
+    ok = epx:pixmap_draw_rectangle(R, G, 0, 0, 1, 1),
+    Once = px(R, 0, 0),
+    P = new(16, 16),
+    ok = epx:pixmap_draw_triangle(P, G, 10, 13, 13, 14, 14, 8),
+    ?assertEqual([], triangle(none, {10,13,13,14,14,8}) -- painted(P)),
+    [Once] = lists:usort([px(P,X,Y) || {X,Y} <- painted(P)]),
+    Ps = [{2,1},{14,9},{9,7},{7,11}],
+    Q = new(16, 16),
+    ok = epx:pixmap_draw_poly(Q, G, Ps),
+    ?assertEqual([], poly(none, Ps) -- painted(Q)),
+    [Once] = lists:usort([px(Q,X,Y) || {X,Y} <- painted(Q)]).

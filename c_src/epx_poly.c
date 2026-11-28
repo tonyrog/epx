@@ -360,8 +360,9 @@ void epx_poly_draw(epx_poly_t* poly,
     }
     if ((gc->fill_style != EPX_FILL_STYLE_NONE) && (ymin <= ymax)) {
 	// Even-odd scan line fill, the interior is sampled on integer
-	// scan lines using half open edges [ylo,yhi) and the edges them
-	// self are added to the spans so the boundary is always covered.
+	// scan lines using half open edges [ylo,yhi) and the pixels of
+	// each edge, as it is drawn with no fill one pixel wide, are
+	// added to the spans so the fill covers its outline.
 	// Spans are merged so every pixel is drawn once (blending).
 	int n = (int) poly->nes;
 	epx_pos_t* pt = poly->pos_table;
@@ -390,25 +391,17 @@ void epx_poly_draw(epx_poly_t* poly,
 
 		if ((y < ylo) || (y > yhi))
 		    continue;
-		if (ylo == yhi) { // horizontal edge
-		    sp[ns].x0 = (p0->x < p1->x) ? p0->x : p1->x;
-		    sp[ns].x1 = (p0->x < p1->x) ? p1->x : p0->x;
-		    ns++;
+		// the edge in the polygon's own direction, as the outline
+		// draws it, two points are one edge
+		if ((n != 2) || (i == 0)) {
+		    epx_pos_t* q0 = &pt[get_edge_orig_v0(ep)];
+		    epx_pos_t* q1 = &pt[get_edge_orig_v1(ep)];
+		    if (epx_line_row_span(q0->x, q0->y, q1->x, q1->y, y,
+					  &sp[ns].x0, &sp[ns].x1))
+			ns++;
 		}
-		else {
-		    float xa = edge_x(p0, p1, y-0.5f);
-		    float xb = edge_x(p0, p1, y+0.5f);
-		    if (xa > xb) { float t = xa; xa = xb; xb = t; }
-		    // pixels with center on the edge segment in this row,
-		    // at least the pixel nearest to the edge at y
-		    sp[ns].x0 = (int) ceilf(xa);
-		    sp[ns].x1 = (int) floorf(xb);
-		    if (sp[ns].x0 > sp[ns].x1)
-			sp[ns].x0 = sp[ns].x1 = (int) roundf(edge_x(p0,p1,y));
-		    ns++;
-		    if (y < yhi)
-			xs[nx++] = edge_x(p0, p1, y);
-		}
+		if ((ylo < yhi) && (y < yhi))
+		    xs[nx++] = edge_x(p0, p1, y);
 	    }
 	    qsort(xs, nx, sizeof(float), float_cmp);
 	    for (i = 0; i+1 < nx; i += 2) {
