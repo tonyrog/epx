@@ -7243,8 +7243,11 @@ static void* backend_main(void* arg)
 		   m.wdraw.window->owner);
 	    // the window may have been detached (by an earlier message)
 	    // after the draw was sent, then window->backend is NULL
+	    // so may the pixmap, or its attach is queued after the draw
+	    // (pixmap->user is set before the attach is sent)
 	    if ((m.wdraw.window->owner != NULL) &&
 		(m.wdraw.window->backend == backend) &&
+		(m.wdraw.pixmap->backend == backend) &&
 		!epx_backend_draw_begin(backend, m.wdraw.window)) {
 		epx_backend_pixmap_draw(backend, m.wdraw.pixmap, m.wdraw.window,
 					m.wdraw.src_x, m.wdraw.src_y,
